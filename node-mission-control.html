@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Node Mission Control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/dracula.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<style>
+  :root{
+    --hull:#080b10;
+    --hull-2:#0d1119;
+    --panel:#0f1520;
+    --panel-2:#121a26;
+    --line:#1d2837;
+    --line-bright:#2b3a4d;
+    --amber:#ffb454;
+    --amber-dim:#7a5a2c;
+    --cyan:#5ee7ff;
+    --cyan-dim:#2c5a66;
+    --danger:#ff5468;
+    --success:#3ddc84;
+    --text:#e6edf5;
+    --muted:#7c8aa0;
+    --display:'Rajdhani', sans-serif;
+    --mono:'JetBrains Mono', monospace;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0; padding:0; height:100%;
+    background:
+      radial-gradient(ellipse 900px 500px at 15% -10%, rgba(94,231,255,0.06), transparent 60%),
+      radial-gradient(ellipse 900px 600px at 100% 110%, rgba(255,180,84,0.05), transparent 60%),
+      var(--hull);
+    color:var(--text);
+    font-family:var(--mono);
+    overflow-x:hidden;
+  }
+  ::selection{ background:var(--cyan-dim); color:#fff; }
+  @media (prefers-reduced-motion: reduce){ *{ animation:none !important; transition:none !important; } }
+
+  /* ---------- Starfield ---------- */
+  #starfield{ position:fixed; inset:0; z-index:0; pointer-events:none; opacity:.5; }
+
+  /* ---------- Layout shell ---------- */
+  .shell{ position:relative; z-index:1; max-width:1400px; margin:0 auto; padding:18px 20px 40px; }
+
+  /* ---------- Top bar ---------- */
+  .topbar{
+    display:flex; align-items:center; justify-content:space-between; gap:16px;
+    padding:14px 20px; border:1px solid var(--line); border-radius:10px;
+    background:linear-gradient(180deg, var(--panel-2), var(--panel));
+    box-shadow:0 0 0 1px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.02);
+    margin-bottom:16px; flex-wrap:wrap;
+  }
+  .brand{ display:flex; align-items:center; gap:12px; }
+  .brand .dot{ width:10px; height:10px; border-radius:50%; background:var(--success); box-shadow:0 0 10px var(--success); animation:blink 2.2s ease-in-out infinite; }
+  @keyframes blink{ 0%,100%{opacity:1;} 50%{opacity:.35;} }
+  .brand h1{
+    font-family:var(--display); font-weight:700; letter-spacing:.09em; font-size:20px; margin:0;
+    text-transform:uppercase; color:var(--text);
+  }
+  .brand h1 span{ color:var(--cyan); }
+  .brand small{ display:block; color:var(--muted); font-size:11px; letter-spacing:.08em; margin-top:2px; }
+  .stat-group{ display:flex; gap:22px; align-items:center; }
+  .stat{ text-align:right; }
+  .stat .label{ font-family:var(--display); font-size:10.5px; letter-spacing:.12em; color:var(--muted); text-transform:uppercase; }
+  .stat .value{ font-family:var(--display); font-size:19px; font-weight:700; color:var(--amber); }
+
+  /* ---------- Main grid ---------- */
+  .grid{ display:grid; grid-template-columns:1fr 1.3fr; gap:16px; margin-top:16px; }
+  .grid-bottom{ display:grid; grid-template-columns:1fr 1.3fr; gap:16px; margin-top:16px; }
+  @media (max-width:980px){ .grid, .grid-bottom{ grid-template-columns:1fr; } }
+
+  .panel{
+    border:1px solid var(--line); border-radius:10px; background:var(--panel);
+    display:flex; flex-direction:column; overflow:hidden;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.02), 0 8px 24px rgba(0,0,0,.25);
+  }
+  .panel-head{
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    padding:10px 16px; border-bottom:1px solid var(--line); background:var(--panel-2);
+  }
+  .panel-head .ph-title{ font-family:var(--display); font-weight:600; letter-spacing:.1em; font-size:12.5px; text-transform:uppercase; color:var(--muted); display:flex; gap:8px; align-items:center; }
+  .panel-head .ph-title i{ color:var(--cyan); }
+  .panel-body{ padding:16px; flex:1; overflow:auto; }
+
+  /* ---------- Briefing panel ---------- */
+  .npm-row{ display:flex; gap:12px; margin-bottom:14px; }
+  .npm-avatar{
+    flex:0 0 auto; width:44px; height:44px; border-radius:9px;
+    background:linear-gradient(160deg, #17202d, #0c121b); border:1px solid var(--line-bright);
+    display:flex; align-items:center; justify-content:center; color:var(--cyan); font-size:18px;
+    box-shadow:0 0 14px rgba(94,231,255,.12) inset;
+  }
+  .npm-bubble{
+    flex:1; background:var(--panel-2); border:1px solid var(--line); border-radius:0 10px 10px 10px;
+    padding:11px 14px; font-size:13.5px; line-height:1.55; color:var(--text);
+  }
+  .npm-bubble b{ color:var(--amber); }
+  .npm-name{ font-family:var(--display); font-size:11px; letter-spacing:.1em; color:var(--cyan); text-transform:uppercase; margin-bottom:4px; }
+
+  .concept-block{
+    border-left:3px solid var(--cyan-dim); padding:8px 12px; margin:14px 0; background:rgba(94,231,255,.04); border-radius:0 6px 6px 0;
+    font-size:13px; color:var(--muted); line-height:1.6;
+  }
+  .concept-block b{ color:var(--text); }
+  .mission-block{
+    border-left:3px solid var(--amber-dim); padding:8px 12px; margin:14px 0; background:rgba(255,180,84,.05); border-radius:0 6px 6px 0;
+    font-size:13px; color:var(--text); line-height:1.6;
+  }
+  .mission-block .tag{ font-family:var(--display); font-size:10.5px; letter-spacing:.12em; color:var(--amber); text-transform:uppercase; display:block; margin-bottom:4px; }
+
+  .hint-toggle{
+    margin-top:6px; display:inline-flex; align-items:center; gap:7px; cursor:pointer; user-select:none;
+    font-family:var(--display); font-size:11.5px; letter-spacing:.06em; color:var(--muted);
+    border:1px dashed var(--line-bright); padding:7px 12px; border-radius:7px; transition:.15s;
+  }
+  .hint-toggle:hover{ color:var(--cyan); border-color:var(--cyan-dim); }
+  .hint-body{
+    display:none; margin-top:10px; padding:10px 12px; background:rgba(255,180,84,.06);
+    border:1px solid var(--amber-dim); border-radius:7px; font-size:12.5px; color:var(--text); line-height:1.6;
+  }
+  .hint-body.show{ display:block; }
+
+  /* ---------- Editor panel ---------- */
+  .editor-wrap{ flex:1; display:flex; flex-direction:column; min-height:340px; }
+  .CodeMirror{ flex:1; height:100% !important; font-family:var(--mono); font-size:13.5px; background:#0b0f16 !important; }
+  .cm-fallback{ flex:1; width:100%; background:#0b0f16; color:#dbe4ee; border:none; resize:none; font-family:var(--mono); font-size:13.5px; padding:14px; line-height:1.6; outline:none; }
+  .filename-tab{
+    display:inline-flex; align-items:center; gap:7px; padding:6px 12px; font-size:12px;
+    background:var(--panel-2); border:1px solid var(--line); border-bottom:none; border-radius:7px 7px 0 0; color:var(--cyan);
+  }
+
+  /* ---------- Buttons ---------- */
+  .btn{
+    font-family:var(--display); font-weight:600; letter-spacing:.06em; text-transform:uppercase; font-size:12.5px;
+    border-radius:7px; padding:10px 18px; border:1px solid var(--line-bright); background:var(--panel-2); color:var(--text);
+    cursor:pointer; display:inline-flex; align-items:center; gap:8px; transition:.15s;
+  }
+  .btn:hover{ border-color:var(--cyan); color:var(--cyan); transform:translateY(-1px); }
+  .btn:active{ transform:translateY(0); }
+  .btn-primary{ background:linear-gradient(160deg, #234a52, #142229); border-color:var(--cyan-dim); color:var(--cyan); }
+  .btn-primary:hover{ box-shadow:0 0 18px rgba(94,231,255,.25); }
+  .btn-primary:disabled{ opacity:.5; cursor:not-allowed; transform:none; box-shadow:none; }
+  .btn-ghost{ background:transparent; }
+  .btn-row{ display:flex; gap:10px; padding:12px 16px; border-top:1px solid var(--line); background:var(--panel-2); flex-wrap:wrap; }
+
+  /* ---------- Terminal ---------- */
+  .terminal{
+    flex:1; background:#05070b; font-family:var(--mono); font-size:12.8px; padding:14px 16px; overflow-y:auto;
+    line-height:1.7; min-height:220px;
+  }
+  .term-line{ white-space:pre-wrap; word-break:break-word; }
+  .term-line.sys{ color:#5b6b80; }
+  .term-line.cmd{ color:var(--cyan); }
+  .term-line.log{ color:#d9e3ee; }
+  .term-line.err{ color:var(--danger); }
+  .term-line.ok{ color:var(--success); }
+  .term-line.warn{ color:var(--amber); }
+  .term-cursor{ display:inline-block; width:7px; height:13px; background:var(--cyan); animation:blink 1s steps(1) infinite; vertical-align:middle; margin-left:2px; }
+
+  /* ---------- Ship schematic (signature element) ---------- */
+  .schematic{ padding:6px 6px 2px; }
+  .schematic svg{ width:100%; height:auto; display:block; }
+  .node-label{ font-family:var(--display); font-size:9.5px; letter-spacing:.06em; fill:var(--muted); text-transform:uppercase; }
+  .node-label.active{ fill:var(--amber); }
+  .node-label.done{ fill:var(--success); }
+
+  /* ---------- Level nav dots ---------- */
+  .level-nav{ display:flex; gap:8px; padding:12px 16px; border-top:1px solid var(--line); background:var(--panel-2); flex-wrap:wrap; }
+  .lvl-dot{
+    width:30px; height:30px; border-radius:7px; border:1px solid var(--line-bright); background:var(--panel);
+    display:flex; align-items:center; justify-content:center; font-family:var(--display); font-size:12px; font-weight:700;
+    color:var(--muted); cursor:pointer; transition:.15s;
+  }
+  .lvl-dot.current{ border-color:var(--cyan); color:var(--cyan); box-shadow:0 0 10px rgba(94,231,255,.25); }
+  .lvl-dot.complete{ border-color:var(--success); color:var(--success); background:rgba(61,220,132,.08); }
+  .lvl-dot.locked{ opacity:.4; cursor:not-allowed; }
+
+  /* ---------- Result overlay ---------- */
+  .overlay{
+    position:fixed; inset:0; background:rgba(4,6,9,.82); backdrop-filter:blur(3px);
+    display:none; align-items:center; justify-content:center; z-index:50;
+  }
+  .overlay.show{ display:flex; }
+  .result-card{
+    width:min(440px, 90vw); border:1px solid var(--line-bright); border-radius:14px; background:var(--panel);
+    padding:30px 28px; text-align:center; box-shadow:0 20px 60px rgba(0,0,0,.5);
+  }
+  .result-card i{ font-size:40px; margin-bottom:12px; }
+  .result-card.win i{ color:var(--success); }
+  .result-card.win{ border-color:rgba(61,220,132,.4); }
+  .result-card h2{ font-family:var(--display); text-transform:uppercase; letter-spacing:.08em; margin:0 0 8px; }
+  .result-card p{ color:var(--muted); font-size:13.5px; line-height:1.6; margin:0 0 20px; }
+  .result-card .btn-primary{ width:100%; justify-content:center; }
+
+  footer.credits{ text-align:center; color:var(--muted); font-size:11px; letter-spacing:.05em; margin-top:22px; font-family:var(--display); }
+</style>
+</head>
+<body>
+<canvas id="starfield"></canvas>
+
+<div class="shell">
+
+  <div class="topbar">
+    <div class="brand">
+      <span class="dot"></span>
+      <div>
+        <h1>Node <span>Mission Control</span></h1>
+        <small id="levelSub">LEVEL 1 · HELLO, SPACE!</small>
+      </div>
+    </div>
+    <div class="stat-group">
+      <div class="stat"><div class="label">Score</div><div class="value" id="scoreVal">0</div></div>
+      <div class="stat"><div class="label">Systems</div><div class="value" id="systemsVal">0 / 6</div></div>
+      <div class="stat"><div class="label">Status</div><div class="value" id="hullStatus" style="color:var(--danger)">CRITICAL</div></div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- Briefing panel -->
+    <div class="panel">
+      <div class="panel-head">
+        <div class="ph-title"><i class="fa-solid fa-satellite-dish"></i> Mission Briefing</div>
+      </div>
+      <div class="panel-body">
+        <div class="npm-row">
+          <div class="npm-avatar"><i class="fa-solid fa-robot"></i></div>
+          <div class="npm-bubble">
+            <div class="npm-name">NPM // ship companion</div>
+            <div id="briefingText">Loading...</div>
+          </div>
+        </div>
+        <div class="concept-block" id="conceptBlock"></div>
+        <div class="mission-block"><span class="tag">Mission Objective</span><span id="missionText"></span></div>
+        <div class="hint-toggle" id="hintToggle"><i class="fa-solid fa-lightbulb"></i> Need a hint?</div>
+        <div class="hint-body" id="hintBody"></div>
+      </div>
+    </div>
+
+    <!-- Editor panel -->
+    <div class="panel">
+      <div class="panel-head">
+        <div class="ph-title"><i class="fa-solid fa-code"></i> Code Console</div>
+        <span class="filename-tab" id="fileTab"><i class="fa-solid fa-file"></i> app.js</span>
+      </div>
+      <div class="editor-wrap">
+        <textarea id="codeArea" class="cm-fallback" spellcheck="false"></textarea>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" id="runBtn"><i class="fa-solid fa-play"></i> Run Mission</button>
+        <button class="btn" id="resetBtn"><i class="fa-solid fa-rotate-left"></i> Reset Level</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-bottom">
+    <!-- Ship schematic -->
+    <div class="panel">
+      <div class="panel-head"><div class="ph-title"><i class="fa-solid fa-diagram-project"></i> Ship Systems Map</div></div>
+      <div class="panel-body schematic" id="schematicWrap"></div>
+    </div>
+
+    <!-- Terminal -->
+    <div class="panel">
+      <div class="panel-head"><div class="ph-title"><i class="fa-solid fa-terminal"></i> Main Terminal</div></div>
+      <div class="terminal" id="terminal"></div>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-top:16px;">
+    <div class="level-nav" id="levelNav"></div>
+  </div>
+
+  <footer class="credits">P.KAY DIGITAL ENTERPRISE · KB'S JAMB SERVICES × PRINTKAY'S TECH — TRAINING SIMULATION BUILD</footer>
+</div>
+
+<div class="overlay" id="overlay">
+  <div class="result-card" id="resultCard">
+    <i class="fa-solid fa-circle-check"></i>
+    <h2 id="resultTitle">System Online</h2>
+    <p id="resultText"></p>
+    <button class="btn btn-primary" id="resultBtn">Continue</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
+<script>
+/* =========================================================
+   STARFIELD BACKGROUND
+========================================================= */
+(function(){
+  const c = document.getElementById('starfield');
+  const ctx = c.getContext('2d');
+  let stars = [];
+  function resize(){
+    c.width = window.innerWidth; c.height = window.innerHeight;
+    stars = Array.from({length: 140}, () => ({
+      x: Math.random()*c.width, y: Math.random()*c.height,
+      r: Math.random()*1.3 + 0.2, a: Math.random(), s: Math.random()*0.015 + 0.003
+    }));
+  }
+  function draw(){
+    ctx.clearRect(0,0,c.width,c.height);
+    stars.forEach(st=>{
+      st.a += st.s;
+      const alpha = (Math.sin(st.a)+1)/2 * 0.8 + 0.15;
+      ctx.beginPath();
+      ctx.arc(st.x, st.y, st.r, 0, Math.PI*2);
+      ctx.fillStyle = `rgba(200,225,255,${alpha})`;
+      ctx.fill();
+    });
+    requestAnimationFrame(draw);
+  }
+  window.addEventListener('resize', resize);
+  resize(); draw();
+})();
+
+/* =========================================================
+   MOCK NODE.JS SANDBOX
+========================================================= */
+class MockEventEmitter {
+  constructor(){ this._events = {}; }
+  on(evt, fn){ (this._events[evt] = this._events[evt] || []).push(fn); return this; }
+  once(evt, fn){
+    const wrap = (...a) => { this.off(evt, wrap); fn(...a); };
+    return this.on(evt, wrap);
+  }
+  off(evt, fn){ if(this._events[evt]) this._events[evt] = this._events[evt].filter(f=>f!==fn); return this; }
+  emit(evt, ...args){
+    (this._events[evt] || []).forEach(fn => fn(...args));
+    return !!(this._events[evt] && this._events[evt].length);
+  }
+}
+
+function createSandbox(level, onLog){
+  const fsStore = Object.assign({}, level.files || {});
+  const ctx = {
+    startTime: Date.now(),
+    fsStore,
+    calls: [],
+    logs: [],
+    emitterEvents: [],
+    serverResponse: null,
+    serverListening: false,
+    serverPort: null,
+    threw: null
+  };
+
+  function record(text, type){
+    ctx.logs.push({ text, type, t: Date.now() - ctx.startTime });
+    onLog(text, type, Date.now() - ctx.startTime);
+  }
+
+  function formatArg(a){
+    if (a instanceof Error) return a.stack || (a.name + ': ' + a.message);
+    if (typeof a === 'object' && a !== null){
+      try { return JSON.stringify(a); } catch(e){ return String(a); }
+    }
+    return String(a);
+  }
+
+  const consoleMock = {
+    log: (...a) => record(a.map(formatArg).join(' '), 'log'),
+    error: (...a) => record(a.map(formatArg).join(' '), 'err'),
+    warn: (...a) => record(a.map(formatArg).join(' '), 'warn'),
+    info: (...a) => record(a.map(formatArg).join(' '), 'log')
+  };
+
+  const fsMock = {
+    readFile(path, encOrCb, maybeCb){
+      const cb = typeof encOrCb === 'function' ? encOrCb : maybeCb;
+      ctx.calls.push({ type:'readFile', path });
+      setTimeout(() => {
+        if (Object.prototype.hasOwnProperty.call(fsStore, path)){
+          cb(null, fsStore[path]);
+        } else {
+          const err = new Error(`ENOENT: no such file or directory, open '${path}'`);
+          err.code = 'ENOENT';
+          cb(err);
+        }
+      }, 350);
+    },
+    writeFile(path, data, cb){
+      ctx.calls.push({ type:'writeFile', path });
+      setTimeout(() => { fsStore[path] = data; if (cb) cb(null); }, 200);
+    },
+    createReadStream(path){
+      ctx.calls.push({ type:'createReadStream', path });
+      const emitter = new MockEventEmitter();
+      emitter.pipe = function(dest){
+        setTimeout(() => {
+          if (!Object.prototype.hasOwnProperty.call(fsStore, path)){
+            emitter.emit('error', new Error(`ENOENT: no such file or directory, open '${path}'`));
+            return;
+          }
+          const data = fsStore[path];
+          const chunkSize = 64;
+          let i = 0;
+          (function pushChunk(){
+            if (i >= data.length){
+              if (dest.end) dest.end();
+              emitter.emit('end');
+              return;
+            }
+            const chunk = data.slice(i, i + chunkSize);
+            if (dest.write) dest.write(chunk);
+            i += chunkSize;
+            setTimeout(pushChunk, 12);
+          })();
+        }, 250);
+        return dest;
+      };
+      return emitter;
+    },
+    createWriteStream(path){
+      ctx.calls.push({ type:'createWriteStream', path });
+      fsStore[path] = '';
+      const writer = new MockEventEmitter();
+      writer.write = function(chunk){ fsStore[path] += chunk; return true; };
+      writer.end = function(){ setTimeout(() => writer.emit('finish'), 60); };
+      return writer;
+    }
+  };
+
+  const eventsMock = { EventEmitter: MockEventEmitter };
+
+  const httpMock = {
+    createServer(handler){
+      ctx.requestHandler = handler;
+      return {
+        listen(port, cb){
+          ctx.serverListening = true;
+          ctx.serverPort = port;
+          record(`Server listening on port ${port}`, 'sys');
+          if (cb) setTimeout(cb, 60);
+          // simulate an incoming ship hailing the server shortly after boot
+          setTimeout(() => {
+            if (!ctx.requestHandler) return;
+            const req = { method: 'GET', url: '/coordinates' };
+            const res = {
+              _status: 200, _headers: {},
+              writeHead(status, headers){ this._status = status; this._headers = headers || {}; },
+              setHeader(k,v){ this._headers[k]=v; },
+              end(body){
+                ctx.serverResponse = { status: this._status, headers: this._headers, body: body || '' };
+                record(`Incoming request from nearby vessel: GET /coordinates`, 'sys');
+                record(`Response sent → ${this._status} ${JSON.stringify(this._headers)}`, 'sys');
+              }
+            };
+            ctx.requestHandler(req, res);
+          }, 500);
+        }
+      };
+    }
+  };
+
+  function mockRequire(name){
+    if (name === 'fs') return fsMock;
+    if (name === 'events') return eventsMock;
+    if (name === 'http') return httpMock;
+    const err = new Error(`Cannot find module '${name}'`);
+    throw err;
+  }
+
+  return { ctx, mockRequire, consoleMock };
+}
+
+function runUserCode(sandbox, code){
+  const { mockRequire, consoleMock } = sandbox;
+  try {
+    const fn = new Function('require', 'console', 'setTimeout', 'clearTimeout', `"use strict";\n${code}`);
+    fn(mockRequire, consoleMock, window.setTimeout.bind(window), window.clearTimeout.bind(window));
+  } catch (e){
+    sandbox.ctx.threw = e;
+    consoleMock.error(e && e.stack ? e.stack.split('\n')[0] : String(e));
+  }
+}
+
+/* =========================================================
+   LEVEL DEFINITIONS
+========================================================= */
+const LEVELS = [
+  {
+    id: 1, key: 'comms', name: 'Hello, Space!', icon: 'fa-tower-broadcast',
+    system: 'COMMS ARRAY',
+    briefing: `Rookie! The comms array just came back online but it's silent. Nobody outside the station knows we're still alive. <b>Send a distress signal</b> so the rescue fleet picks up our trace.`,
+    concept: `<b>The Node runtime.</b> Node.js runs JavaScript outside the browser using the V8 engine. The simplest program just calls <b>console.log()</b> to print to the terminal — that's your radio.`,
+    mission: `Write a line that logs <code>"Distress Signal Sent!"</code> to the console, then hit Run Mission.`,
+    files: {},
+    starter: `// index.js — Comms Array reboot sequence
+// TODO: send the distress signal to the terminal
+
+`,
+    hint: `Use <code>console.log("Distress Signal Sent!");</code> — exact wording isn't required, but the message should mention a signal or distress being sent.`,
+    validate(ctx){
+      const ok = ctx.logs.some(l => l.type === 'log' && /distress|signal/i.test(l.text));
+      return {
+        pass: ok,
+        message: ok ? 'Distress beacon transmitted. A rescue fleet has your position.'
+                     : 'No transmission detected. Did you console.log a distress message?'
+      };
+    }
+  },
+  {
+    id: 2, key: 'cargo', name: 'The Cargo Manifest', icon: 'fa-box-open',
+    system: 'CARGO BAY',
+    briefing: `The cargo bay door is jammed shut and there's oxygen scrubbers trapped inside. The override passcode is stored in <b>passcode.txt</b> — read it and print it so we can key it in.`,
+    concept: `<b>The fs module.</b> Node ships with a built-in File System module. <code>fs.readFile(path, encoding, callback)</code> reads a file asynchronously and hands you the contents in a callback once it's ready.`,
+    mission: `Require <code>fs</code>, read <code>passcode.txt</code> as <code>'utf8'</code>, and log its contents.`,
+    files: { 'passcode.txt': '7-7-4-2-ALPHA' },
+    starter: `// index.js — Cargo Bay override
+const fs = require('fs');
+
+// TODO: read passcode.txt and log its contents
+`,
+    hint: `<code>fs.readFile('passcode.txt', 'utf8', (err, data) => { if (err) throw err; console.log(data); });</code>`,
+    validate(ctx){
+      const readCalled = ctx.calls.some(c => c.type === 'readFile' && c.path === 'passcode.txt');
+      const printed = ctx.logs.some(l => l.type === 'log' && l.text.includes('7-7-4-2-ALPHA'));
+      const pass = readCalled && printed;
+      return {
+        pass,
+        message: pass ? 'Passcode read and relayed. Cargo bay door override accepted.'
+                       : (!readCalled ? "The system never read 'passcode.txt' — check the file path." : "The file was read, but the passcode never made it to the terminal.")
+      };
+    }
+  },
+  {
+    id: 3, key: 'oxygen', name: 'Oxygen Leak', icon: 'fa-wind',
+    system: 'LIFE SUPPORT',
+    briefing: `We've sprung a leak! An automated patch drone needs <b>2 seconds</b> to seal it — but the dashboard can't freeze while it works. Node never blocks the whole ship for one job.`,
+    concept: `<b>The event loop.</b> Node.js is non-blocking. <code>setTimeout(fn, ms)</code> schedules work for later without freezing everything else, which is exactly how a real patch repair would run in the background.`,
+    mission: `Schedule a log of <code>"Patch Complete"</code> to fire after roughly 2 seconds using <code>setTimeout</code>.`,
+    files: {},
+    starter: `// index.js — Life Support patch sequence
+// TODO: after ~2000ms, log "Patch Complete"
+`,
+    hint: `<code>setTimeout(() => console.log("Patch Complete"), 2000);</code> — the delay matters, the checker is watching the clock.`,
+    validate(ctx){
+      const patch = ctx.logs.find(l => /patch/i.test(l.text));
+      const pass = !!patch && patch.t >= 1400;
+      return {
+        pass,
+        message: pass ? 'Leak sealed without freezing the dashboard. Life support stabilized.'
+                       : (patch ? "The patch fired too early — the drone needs real travel time. Use a longer delay." : "No patch log detected. Did you schedule it with setTimeout?")
+      };
+    }
+  },
+  {
+    id: 4, key: 'engine', name: 'Fuel Distribution', icon: 'fa-gas-pump',
+    system: 'MAIN ENGINE',
+    briefing: `The main engine needs fuel data routed from the tank to the injector — but it's way too much to hold in memory at once. Stream it across in small chunks instead.`,
+    concept: `<b>Streams.</b> Instead of loading a whole file into memory, <code>fs.createReadStream()</code> and <code>fs.createWriteStream()</code> move data chunk-by-chunk. <code>.pipe()</code> connects a readable stream straight into a writable one.`,
+    mission: `Stream <code>fuel_source.txt</code> into <code>engine.txt</code> using <code>createReadStream</code>, <code>createWriteStream</code>, and <code>.pipe()</code>.`,
+    files: { 'fuel_source.txt': Array.from({length: 40}, (_,i)=>`FUEL_CHUNK_${i.toString().padStart(2,'0')}|`).join('') },
+    starter: `// index.js — Main Engine fuel routing
+const fs = require('fs');
+
+// TODO: pipe fuel_source.txt into engine.txt
+`,
+    hint: `<code>const read = fs.createReadStream('fuel_source.txt');\nconst write = fs.createWriteStream('engine.txt');\nread.pipe(write);</code>`,
+    validate(ctx){
+      const source = ctx.fsStore['fuel_source.txt'];
+      const dest = ctx.fsStore['engine.txt'];
+      const pass = typeof dest === 'string' && dest.length > 0 && dest === source;
+      return {
+        pass,
+        message: pass ? 'Fuel fully routed through the injector stream. Engines primed.'
+                       : (dest === undefined ? "engine.txt was never written — check your pipe() call." : "engine.txt exists but the data doesn't match — the stream may have been interrupted.")
+      };
+    }
+  },
+  {
+    id: 5, key: 'intercom', name: 'The Intercom', icon: 'fa-satellite',
+    system: 'INTERCOM',
+    briefing: `Set up the breach alarm. When a hull breach event fires anywhere on the ship, the intercom needs to broadcast a warning immediately.`,
+    concept: `<b>EventEmitter.</b> Node's core event-driven architecture: create an emitter, register a listener with <code>.on(event, handler)</code>, and trigger it elsewhere with <code>.emit(event)</code>.`,
+    mission: `Require <code>events</code>, create an <code>EventEmitter</code>, listen for a <code>'breach'</code> event, and emit it.`,
+    files: {},
+    starter: `// index.js — Intercom breach alarm
+const EventEmitter = require('events').EventEmitter;
+const shipAlarm = new EventEmitter();
+
+// TODO: listen for 'breach' and log a warning, then emit 'breach'
+`,
+    hint: `<code>shipAlarm.on('breach', () => console.log('WARNING: Hull breach detected!'));\nshipAlarm.emit('breach');</code>`,
+    validate(ctx){
+      const pass = ctx.logs.some(l => /breach/i.test(l.text));
+      return {
+        pass,
+        message: pass ? 'Alarm triggered and broadcast ship-wide. Crew alerted in time.'
+                       : "No breach warning reached the intercom. Did you register a listener before emitting?"
+      };
+    }
+  },
+  {
+    id: 6, key: 'web', name: 'The Galactic Web Server', icon: 'fa-satellite-dish',
+    system: 'COMM RELAY',
+    briefing: `A nearby vessel is hailing the station, requesting our coordinates. Stand up a web server so any ship in range can query us directly.`,
+    concept: `<b>The http module.</b> <code>http.createServer((req, res) => {...})</code> builds a server; <code>res.writeHead(status, headers)</code> sets the response headers, and <code>res.end(body)</code> sends it.`,
+    mission: `Create an HTTP server on port <code>3000</code> that responds with JSON coordinates, e.g. <code>{ x: 42, y: 109, z: -12 }</code>.`,
+    files: {},
+    starter: `// index.js — Comm Relay server
+const http = require('http');
+
+// TODO: create a server that responds with JSON coordinates
+// and listen on port 3000
+
+`,
+    hint: `<code>const server = http.createServer((req, res) => {\n  res.writeHead(200, { 'Content-Type': 'application/json' });\n  res.end(JSON.stringify({ x: 42, y: 109, z: -12 }));\n});\nserver.listen(3000);</code>`,
+    validate(ctx){
+      if (!ctx.serverListening || ctx.serverPort !== 3000){
+        return { pass:false, message:"No server detected on port 3000. Did you call server.listen(3000)?" };
+      }
+      if (!ctx.serverResponse){
+        return { pass:false, message:"The server booted, but never answered the incoming hail. Check your request handler." };
+      }
+      let body;
+      try { body = JSON.parse(ctx.serverResponse.body); } catch(e){ body = null; }
+      const pass = ctx.serverResponse.status === 200 && body && ('x' in body) && ('y' in body) && ('z' in body);
+      return {
+        pass,
+        message: pass ? 'Coordinates transmitted. The vessel has locked onto our position.'
+                       : "The response didn't include valid JSON coordinates (x, y, z)."
+      };
+    }
+  }
+];
+
+/* =========================================================
+   GAME STATE & ENGINE
+========================================================= */
+const state = {
+  currentIndex: 0,
+  score: 0,
+  completed: new Array(LEVELS.length).fill(false)
+};
+
+let cmEditor = null;
+let sandbox = null;
+let runInFlight = false;
+
+function initEditor(){
+  const area = document.getElementById('codeArea');
+  if (window.CodeMirror){
+    cmEditor = CodeMirror.fromTextArea(area, {
+      mode: 'javascript',
+      theme: 'dracula',
+      lineNumbers: true,
+      tabSize: 2,
+      indentUnit: 2,
+      viewportMargin: Infinity,
+      lineWrapping: true
+    });
+  }
+}
+
+function getCode(){ return cmEditor ? cmEditor.getValue() : document.getElementById('codeArea').value; }
+function setCode(v){ if (cmEditor) cmEditor.setValue(v); else document.getElementById('codeArea').value = v; }
+
+function currentLevel(){ return LEVELS[state.currentIndex]; }
+
+function loadLevel(idx){
+  state.currentIndex = idx;
+  const lvl = LEVELS[idx];
+  document.getElementById('levelSub').textContent = `LEVEL ${lvl.id} · ${lvl.name.toUpperCase()}`;
+  document.getElementById('briefingText').innerHTML = lvl.briefing;
+  document.getElementById('conceptBlock').innerHTML = lvl.concept;
+  document.getElementById('missionText').innerHTML = lvl.mission;
+  document.getElementById('hintBody').innerHTML = lvl.hint;
+  document.getElementById('hintBody').classList.remove('show');
+  document.getElementById('fileTab').innerHTML = `<i class="fa-solid fa-file"></i> index.js`;
+  setCode(lvl.starter);
+  clearTerminal();
+  printSysLine(`Boot sequence loaded: ${lvl.system}`);
+  renderLevelNav();
+  renderSchematic();
+}
+
+function clearTerminal(){
+  document.getElementById('terminal').innerHTML = '';
+}
+
+function printSysLine(text){ appendTermLine(text, 'sys'); }
+
+function appendTermLine(text, type){
+  const term = document.getElementById('terminal');
+  const line = document.createElement('div');
+  line.className = 'term-line ' + type;
+  const prefix = type === 'sys' ? '# ' : type === 'err' ? '✖ ' : type === 'ok' ? '✔ ' : type === 'warn' ? '⚠ ' : '> ';
+  line.textContent = prefix + text;
+  term.appendChild(line);
+  term.scrollTop = term.scrollHeight;
+}
+
+function renderLevelNav(){
+  const nav = document.getElementById('levelNav');
+  nav.innerHTML = '';
+  LEVELS.forEach((lvl, i) => {
+    const dot = document.createElement('div');
+    const locked = i > 0 && !state.completed[i-1] && i !== state.currentIndex;
+    let cls = 'lvl-dot';
+    if (i === state.currentIndex) cls += ' current';
+    else if (state.completed[i]) cls += ' complete';
+    else if (locked) cls += ' locked';
+    dot.className = cls;
+    dot.textContent = lvl.id;
+    dot.title = lvl.name;
+    if (!locked){
+      dot.addEventListener('click', () => loadLevel(i));
+    }
+    nav.appendChild(dot);
+  });
+  document.getElementById('scoreVal').textContent = state.score;
+  const done = state.completed.filter(Boolean).length;
+  document.getElementById('systemsVal').textContent = `${done} / ${LEVELS.length}`;
+  const hullStatus = document.getElementById('hullStatus');
+  if (done === 0){ hullStatus.textContent = 'CRITICAL'; hullStatus.style.color = 'var(--danger)'; }
+  else if (done < LEVELS.length){ hullStatus.textContent = 'STABILIZING'; hullStatus.style.color = 'var(--amber)'; }
+  else { hullStatus.textContent = 'ALL SYSTEMS GO'; hullStatus.style.color = 'var(--success)'; }
+}
+
+function renderSchematic(){
+  const wrap = document.getElementById('schematicWrap');
+  const w = 560, h = 150;
+  const n = LEVELS.length;
+  const pad = 50;
+  const step = (w - pad*2) / (n-1);
+  let nodes = '', lines = '';
+  for (let i=0;i<n;i++){
+    const x = pad + i*step;
+    const y = h/2 + (i % 2 === 0 ? -18 : 18);
+    const done = state.completed[i];
+    const cur = i === state.currentIndex;
+    const color = done ? 'var(--success)' : cur ? 'var(--cyan)' : 'var(--line-bright)';
+    const glow = done ? 'var(--success)' : cur ? 'var(--cyan)' : 'transparent';
+    if (i < n-1){
+      const x2 = pad + (i+1)*step;
+      const y2 = h/2 + ((i+1) % 2 === 0 ? -18 : 18);
+      const lineColor = state.completed[i] ? 'var(--success)' : 'var(--line-bright)';
+      lines += `<line x1="${x}" y1="${y}" x2="${x2}" y2="${y2}" stroke="${lineColor}" stroke-width="2" stroke-dasharray="4 4"/>`;
+    }
+    nodes += `
+      <g>
+        <circle cx="${x}" cy="${y}" r="16" fill="#0b0f16" stroke="${color}" stroke-width="2" style="filter:drop-shadow(0 0 6px ${glow===''?'transparent':glow})"/>
+        <foreignObject x="${x-9}" y="${y-9}" width="18" height="18">
+          <div style="width:18px;height:18px;display:flex;align-items:center;justify-content:center;color:${color};font-size:11px;font-family:'Rajdhani',sans-serif;">
+            ${done ? '✓' : LEVELS[i].id}
+          </div>
+        </foreignObject>
+        <text x="${x}" y="${y + (i % 2 === 0 ? -26 : 34)}" text-anchor="middle" class="node-label ${cur?'active':done?'done':''}">${LEVELS[i].system}</text>
+      </g>`;
+  }
+  wrap.innerHTML = `<svg viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg">${lines}${nodes}</svg>`;
+}
+
+function showResult(pass, msg){
+  const overlay = document.getElementById('overlay');
+  const card = document.getElementById('resultCard');
+  const icon = card.querySelector('i');
+  const title = document.getElementById('resultTitle');
+  const text = document.getElementById('resultText');
+  const btn = document.getElementById('resultBtn');
+
+  card.className = 'result-card ' + (pass ? 'win' : '');
+  icon.className = pass ? 'fa-solid fa-circle-check' : 'fa-solid fa-triangle-exclamation';
+  icon.style.color = pass ? 'var(--success)' : 'var(--danger)';
+  title.textContent = pass ? 'System Online' : 'Mission Failed';
+  text.textContent = msg;
+  btn.textContent = pass ? (state.currentIndex < LEVELS.length - 1 ? 'Next System' : 'Mission Complete') : 'Try Again';
+  overlay.classList.add('show');
+
+  btn.onclick = () => {
+    overlay.classList.remove('show');
+    if (pass){
+      if (!state.completed[state.currentIndex]){
+        state.completed[state.currentIndex] = true;
+        state.score += 100;
+      }
+      if (state.currentIndex < LEVELS.length - 1){
+        loadLevel(state.currentIndex + 1);
+      } else {
+        renderLevelNav();
+      }
+    }
+  };
+}
+
+function runMission(){
+  if (runInFlight) return;
+  runInFlight = true;
+  const runBtn = document.getElementById('runBtn');
+  runBtn.disabled = true;
+  const lvl = currentLevel();
+  clearTerminal();
+  printSysLine(`node index.js`);
+
+  sandbox = createSandbox(lvl, (text, type) => appendTermLine(text, type));
+  runUserCode(sandbox, getCode());
+
+  setTimeout(() => {
+    const result = lvl.validate(sandbox.ctx);
+    if (result.pass){
+      appendTermLine(result.message, 'ok');
+    } else {
+      appendTermLine(result.message, 'err');
+    }
+    runBtn.disabled = false;
+    runInFlight = false;
+    showResult(result.pass, result.message);
+  }, 3200);
+}
+
+/* =========================================================
+   WIRE UP
+========================================================= */
+document.getElementById('runBtn').addEventListener('click', runMission);
+document.getElementById('resetBtn').addEventListener('click', () => loadLevel(state.currentIndex));
+document.getElementById('hintToggle').addEventListener('click', () => {
+  document.getElementById('hintBody').classList.toggle('show');
+});
+
+initEditor();
+loadLevel(0);
+</script>
+</body>
+</html>
